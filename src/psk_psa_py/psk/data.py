@@ -1,4 +1,5 @@
-from ctypes import c_uint32, c_float, c_int32, c_uint8, c_int8, c_int16, c_char, c_uint16
+import struct
+from ctypes import c_float, c_int32, c_char
 from enum import Enum
 
 from ..shared.data import Vector3, Quaternion, Color, Vector2, PsxBone, StructureEq
@@ -19,6 +20,14 @@ class PskSectionName(bytes, Enum):
     MRPHDATA = b'MRPHDATA'
 
 
+# Binary layouts of the on-disk wedge and face records. These are decoded with `struct` rather than ctypes because
+# they are converted to plain Python objects (`Psk.Wedge` and `Psk.Face`) anyway.
+WEDGE16 = struct.Struct('<IffB3x')
+WEDGE32 = struct.Struct('<IffI')
+FACE16 = struct.Struct('<3HBBi')
+FACE32 = struct.Struct('<3IBBi')
+
+
 class Psk(object):
     class Wedge(object):
         def __init__(self, point_index: int, u: float, v: float, material_index: int = 0):
@@ -36,30 +45,6 @@ class Psk(object):
                     self.v == other.v and 
                     self.material_index == other.material_index)
 
-    class _Wedge16(StructureEq):
-        _fields_ = [
-            ('point_index', c_uint32),
-            ('u', c_float),
-            ('v', c_float),
-            ('material_index', c_uint8),
-            ('reserved', c_int8),
-            ('padding2', c_int16)
-        ]
-
-        def to_wedge(self) -> 'Psk.Wedge':
-            return Psk.Wedge(self.point_index, self.u, self.v, self.material_index)
-
-    class _Wedge32(StructureEq):
-        _fields_ = [
-            ('point_index', c_uint32),
-            ('u', c_float),
-            ('v', c_float),
-            ('material_index', c_uint32)
-        ]
-
-        def to_wedge(self) -> 'Psk.Wedge':
-            return Psk.Wedge(self.point_index, self.u, self.v, self.material_index)
-
     class Face(object):
         def __init__(self, wedge_indices: tuple[int, int, int], material_index: int = 0, 
                      aux_material_index: int = 0, smoothing_groups: int = 0):
@@ -67,40 +52,6 @@ class Psk(object):
             self.material_index: int = material_index
             self.aux_material_index: int = aux_material_index
             self.smoothing_groups: int = smoothing_groups
-
-    class _Face16(StructureEq):
-        _fields_ = [
-            ('wedge_indices', c_uint16 * 3),
-            ('material_index', c_uint8),
-            ('aux_material_index', c_uint8),
-            ('smoothing_groups', c_int32)
-        ]
-
-        def to_face(self) -> 'Psk.Face':
-            return Psk.Face(
-                tuple(self.wedge_indices),
-                self.material_index,
-                self.aux_material_index,
-                self.smoothing_groups
-            )
-
-    class _Face32(StructureEq):
-        _pack_ = 1
-        _layout_ = 'ms'
-        _fields_ = [
-            ('wedge_indices', c_uint32 * 3),
-            ('material_index', c_uint8),
-            ('aux_material_index', c_uint8),
-            ('smoothing_groups', c_int32)
-        ]
-
-        def to_face(self) -> 'Psk.Face':
-            return Psk.Face(
-                tuple(self.wedge_indices),
-                self.material_index,
-                self.aux_material_index,
-                self.smoothing_groups
-            )
 
     class Material(StructureEq):
         _fields_ = [

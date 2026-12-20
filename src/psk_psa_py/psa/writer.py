@@ -1,20 +1,8 @@
-from ctypes import Structure, sizeof
-from typing import Type, Collection, BinaryIO
+from typing import BinaryIO
 
 from .data import Psa, PsaSectionName
-from ..shared.data import PsxBone, Section
-
-
-def _write_section(fp: BinaryIO, name: bytes, data_type: Type[Structure] | None = None, data: Collection | None = None):
-    section = Section()
-    section.name = name
-    if data_type is not None and data is not None:
-        section.data_size = sizeof(data_type)
-        section.data_count = len(data)
-    fp.write(section)
-    if data is not None:
-        for datum in data:
-            fp.write(datum)
+from ..shared.data import PsxBone
+from ..shared.helpers import write_section as _write_section
 
 
 def write_psa(psa: Psa, fp: BinaryIO, write_scale_keys: bool = False):

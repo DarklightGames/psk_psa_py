@@ -29,22 +29,6 @@ class Psk:
         def __hash__(self) -> int: ...
         def __eq__(self, other: object) -> bool: ...
 
-    class _Wedge16(Structure):
-        point_index: int
-        u: float
-        v: float
-        material_index: int
-        
-        def to_wedge(self) -> Psk.Wedge: ...
-
-    class _Wedge32(Structure):
-        point_index: int
-        u: float
-        v: float
-        material_index: int
-        
-        def to_wedge(self) -> Psk.Wedge: ...
-
     class Face:
         wedge_indices: tuple[int, int, int]
         material_index: int
@@ -53,22 +37,6 @@ class Psk:
         
         def __init__(self, wedge_indices: tuple[int, int, int], material_index: int = 0,
                      aux_material_index: int = 0, smoothing_groups: int = 0) -> None: ...
-
-    class _Face16(Structure):
-        wedge_indices: tuple[int, int, int]
-        material_index: int
-        aux_material_index: int
-        smoothing_groups: int
-        
-        def to_face(self) -> Psk.Face: ...
-
-    class _Face32(Structure):
-        wedge_indices: tuple[int, int, int]
-        material_index: int
-        aux_material_index: int
-        smoothing_groups: int
-        
-        def to_face(self) -> Psk.Face: ...
 
     class Material(Structure):
         name: bytes

@@ -5,8 +5,8 @@ import warnings
 from pathlib import Path
 from typing import BinaryIO
 from ..shared.data import Section, Color, PsxBone, Vector2, Vector3
-from ..shared.helpers import read_types
-from .data import Psk, PskSectionName
+from ..shared.helpers import gc_paused, read_types
+from .data import Psk, PskSectionName, WEDGE16, WEDGE32, FACE16, FACE32
 
 
 def _read_material_references(path: str) -> list[str]:
@@ -34,42 +34,41 @@ def read_psk_from_file(path: str):
 
 
 def read_psk(fp: BinaryIO) -> Psk:
+    with gc_paused():
+        return _read_psk(fp)
+
+
+def _read_psk(fp: BinaryIO) -> Psk:
     psk = Psk()
+    wedge_rows: list[tuple[int, float, float, int]] = []
 
     # Read the PSK file sections.
-    while fp.read(1):
-        fp.seek(-1, 1)
-        section = Section.from_buffer_copy(fp.read(ctypes.sizeof(Section)))
+    while header := fp.read(ctypes.sizeof(Section)):
+        section = Section.from_buffer_copy(header)
         match section.name:
             case PskSectionName.ACTRHEAD:
                 pass
             case PskSectionName.PNTS0000:
                 read_types(fp, Vector3, section, psk.points)
             case PskSectionName.VTXW0000:
-                if section.data_size == ctypes.sizeof(Psk._Wedge16):
-                    wedges16: list[Psk._Wedge16] = []
-                    read_types(fp, Psk._Wedge16, section, wedges16)
-                    psk.wedges.extend(w.to_wedge() for w in wedges16)
-                elif section.data_size == ctypes.sizeof(Psk._Wedge32):
-                    wedges32: list[Psk._Wedge32] = []
-                    read_types(fp, Psk._Wedge32, section, wedges32)
-                    psk.wedges.extend(w.to_wedge() for w in wedges32)
+                if section.data_size == WEDGE16.size:
+                    wedge_format = WEDGE16
+                elif section.data_size == WEDGE32.size:
+                    wedge_format = WEDGE32
                 else:
                     raise RuntimeError(f'Unrecognized wedge format with data size {section.data_size}')
-            case PskSectionName.FACE0000:
-                faces16: list[Psk._Face16] = []
-                read_types(fp, Psk._Face16, section, faces16)
-                psk.faces.extend(f.to_face() for f in faces16)
+                wedge_rows.extend(wedge_format.iter_unpack(fp.read(section.data_size * section.data_count)))
+            case PskSectionName.FACE0000 | PskSectionName.FACE3200:
+                face_format = FACE16 if section.name == PskSectionName.FACE0000 else FACE32
+                Face = Psk.Face
+                psk.faces.extend([Face((a, b, c), m, x, s) for a, b, c, m, x, s in
+                                  face_format.iter_unpack(fp.read(section.data_size * section.data_count))])
             case PskSectionName.MATT0000:
                 read_types(fp, Psk.Material, section, psk.materials)
             case PskSectionName.REFSKELT:
                 read_types(fp, PsxBone, section, psk.bones)
             case PskSectionName.RAWWEIGHTS:
                 read_types(fp, Psk.Weight, section, psk.weights)
-            case PskSectionName.FACE3200:
-                faces32: list[Psk._Face32] = []
-                read_types(fp, Psk._Face32, section, faces32)
-                psk.faces.extend(f.to_face() for f in faces32)
             case PskSectionName.VERTEXCOLOR:
                 read_types(fp, Color, section, psk.vertex_colors)
             case PskSectionName.VTXNORMS:
@@ -96,9 +95,9 @@ def read_psk(fp: BinaryIO) -> Psk:
     To work around this, we check if each point is still addressable using a 16-bit index, and if it is, assume the
     point index is a 16-bit integer and truncate the high bits.
     """
-    if len(psk.points) <= 65536:
-        for wedge in psk.wedges:
-            wedge.point_index &= 0xFFFF
+    mask = 0xFFFF if len(psk.points) <= 65536 else 0xFFFFFFFF
+    Wedge = Psk.Wedge
+    psk.wedges = [Wedge(p & mask, u, v, m) for p, u, v, m in wedge_rows]
 
     return psk
 
