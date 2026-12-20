@@ -1,26 +1,14 @@
 import os
-from ctypes import Structure, sizeof, c_uint16
-from typing import BinaryIO, Type
+from typing import BinaryIO
 
-from .data import Psk, PskSectionName
-from ..shared.data import Color, PsxBone, Section, Vector2, Vector3
+from .data import Psk, PskSectionName, WEDGE16, FACE16
+from ..shared.data import Color, PsxBone, Vector2, Vector3
+from ..shared.helpers import write_section as _write_section
 
 MAX_WEDGE_COUNT = 65536
 MAX_POINT_COUNT = 4294967296
 MAX_BONE_COUNT = 2147483647
 MAX_MATERIAL_COUNT = 256
-
-
-def _write_section(fp: BinaryIO, name: bytes, data_type: Type[Structure] | None = None, data: list | None = None):
-    section = Section()
-    section.name = name
-    if data_type is not None and data is not None:
-        section.data_size = sizeof(data_type)
-        section.data_count = len(data)
-    fp.write(section)
-    if data is not None:
-        for datum in data:
-            fp.write(datum)
 
 
 def write_psk(psk: Psk, fp: BinaryIO, is_extended_format: bool = False):
@@ -38,25 +26,13 @@ def write_psk(psk: Psk, fp: BinaryIO, is_extended_format: bool = False):
     _write_section(fp, PskSectionName.ACTRHEAD)
     _write_section(fp, PskSectionName.PNTS0000, Vector3, psk.points)
 
-    wedges = [Psk._Wedge16(
-        point_index=w.point_index,
-        u=w.u,
-        v=w.v,
-        material_index=w.material_index,
-        reserved=0,
-        padding2=0
-    ) for w in psk.wedges]
+    wedge_pack = WEDGE16.pack
+    wedges = [wedge_pack(w.point_index, w.u, w.v, w.material_index) for w in psk.wedges]
+    _write_section(fp, PskSectionName.VTXW0000, WEDGE16.size, wedges)
 
-    _write_section(fp, PskSectionName.VTXW0000, Psk._Wedge16, wedges)
-    
-    faces = [Psk._Face16(
-        wedge_indices=(c_uint16 * 3)(*f.wedge_indices),
-        material_index=f.material_index,
-        aux_material_index=f.aux_material_index,
-        smoothing_groups=f.smoothing_groups
-    ) for f in psk.faces]
-    
-    _write_section(fp, PskSectionName.FACE0000, Psk._Face16, faces)
+    face_pack = FACE16.pack
+    faces = [face_pack(*f.wedge_indices, f.material_index, f.aux_material_index, f.smoothing_groups) for f in psk.faces]
+    _write_section(fp, PskSectionName.FACE0000, FACE16.size, faces)
     _write_section(fp, PskSectionName.MATT0000, Psk.Material, psk.materials)
     _write_section(fp, PskSectionName.REFSKELT, PsxBone, psk.bones)
     _write_section(fp, PskSectionName.RAWWEIGHTS, Psk.Weight, psk.weights)
